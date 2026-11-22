@@ -54,6 +54,7 @@ body { min-height: 100vh; }
 .quick-actions small { color: #8490a5; line-height: 1.5; }
 .table-link { height: auto; padding: 0; font-weight: 600; }
 .document-id { display: block; margin-top: 4px; color: #98a2b3; }
+.document-summary { display: -webkit-box; margin: 6px 0 0; overflow: hidden; color: #667085; font-size: 12px; line-height: 1.5; -webkit-box-orient: vertical; -webkit-line-clamp: 1; }
 .form-actions { display: flex; justify-content: flex-end; gap: 10px; }
 .preview-summary { margin-bottom: 18px; }
 .chunk-content { max-height: 340px; margin: 0; padding: 16px; overflow: auto; white-space: pre-wrap; word-break: break-word; color: #344054; background: #f7f9fc; border-radius: 8px; font: 13px/1.7 ui-monospace, SFMono-Regular, Menlo, monospace; }

@@ -20,7 +20,7 @@
   <a-card :bordered="false">
     <a-table row-key="documentId" :columns="columns" :data-source="data.items" :loading="loading" :pagination="pagination" @change="handleTableChange">
       <template #bodyCell="{ column, record }">
-        <template v-if="column.key === 'fileName'"><a-button type="link" class="table-link" @click="$router.push({ name: 'document-detail', params: { documentId: record.documentId } })">{{ record.fileName }}</a-button><small class="document-id">{{ record.documentId }}</small></template>
+        <template v-if="column.key === 'fileName'"><a-button type="link" class="table-link" @click="$router.push({ name: 'document-detail', params: { documentId: record.documentId } })">{{ record.fileName }}</a-button><small class="document-id">{{ record.documentId }}</small><a-tooltip v-if="record.summary" :title="record.summary"><p class="document-summary">{{ record.summary }}</p></a-tooltip></template>
         <template v-else-if="column.key === 'documentType'"><a-tag>{{ record.documentType }}</a-tag></template>
         <template v-else-if="column.key === 'status'"><a-badge :status="badgeStatus(record.status)" :text="record.status" /></template>
         <template v-else-if="column.key === 'updatedAt'">{{ formatDate(record.updatedAt) }}</template>

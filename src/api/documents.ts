@@ -49,6 +49,7 @@ export interface IndexDocumentResult {
   documentHash: string;
   characterCount: number;
   chunkCount: number;
+  summary?: string | null;
   indexedAt: string;
 }
 
@@ -59,6 +60,7 @@ export interface DocumentItem {
   documentHash: string;
   characterCount: number;
   chunkCount: number;
+  summary?: string | null;
   currentIngestionId: string;
   status: ProcessingStatus;
   createdAt: string;

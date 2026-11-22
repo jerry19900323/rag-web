@@ -9,6 +9,7 @@
       <a-descriptions bordered :column="2">
         <a-descriptions-item label="Document ID">{{ document.documentId }}</a-descriptions-item><a-descriptions-item label="Status"><a-badge :status="badgeStatus(document.status)" :text="document.status" /></a-descriptions-item>
         <a-descriptions-item label="File name">{{ document.fileName }}</a-descriptions-item><a-descriptions-item label="Type">{{ document.documentType }}</a-descriptions-item>
+        <a-descriptions-item label="Summary" :span="2">{{ document.summary || 'No summary available.' }}</a-descriptions-item>
         <a-descriptions-item label="Characters">{{ document.characterCount }}</a-descriptions-item><a-descriptions-item label="Chunks">{{ document.chunkCount }}</a-descriptions-item>
         <a-descriptions-item label="Current ingestion">{{ document.currentIngestionId }}</a-descriptions-item><a-descriptions-item label="Updated">{{ formatDate(document.updatedAt) }}</a-descriptions-item>
         <a-descriptions-item label="Document hash" :span="2"><code class="hash-value">{{ document.documentHash }}</code></a-descriptions-item>
