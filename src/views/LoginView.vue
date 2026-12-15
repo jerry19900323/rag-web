@@ -66,8 +66,9 @@ async function handleSubmit() {
     await auth.signIn({ ...form, captchaId: captcha.value.captchaId });
     await router.replace(typeof route.query.redirect === 'string' ? route.query.redirect : '/');
   } catch (error) {
-    loadError.value = getApiErrorMessage(error, 'Sign-in failed.');
+    const signInError = getApiErrorMessage(error, 'Sign-in failed.');
     await loadCaptcha();
+    loadError.value = signInError;
   } finally {
     submitting.value = false;
   }

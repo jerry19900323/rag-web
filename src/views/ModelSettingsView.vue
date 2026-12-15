@@ -22,21 +22,26 @@
             <a-form-item label="Account ID" :required="isCloudflareProvider" :extra="isCloudflareProvider ? 'Required for Cloudflare. The server uses it to find the account model catalog.' : 'Optional provider metadata; it is not added to requests automatically.'"><a-input v-model:value="connectionForm.accountId" :maxlength="200" placeholder="Provider account ID" /></a-form-item>
             <a-form-item label="API base URL (connection address)" :extra="isCloudflareProvider ? 'Optional. The server uses the Cloudflare account endpoint for the model catalog. A custom URL is stored for future model calls.' : 'Optional for preset providers. For OpenAI-compatible APIs, end at /v1 rather than /models.'"><a-input v-model:value="connectionForm.apiBaseUrl" :maxlength="500" :placeholder="isCloudflareProvider ? 'https://api.cloudflare.com/client/v4/accounts/YOUR_ACCOUNT_ID/ai/v1' : 'https://api.example.com/v1'" /></a-form-item>
             <a-form-item v-if="selectedProvider?.requiresApiKey" :label="editingId ? 'Replace API token / key' : 'API token / key'" :required="!editingId" :extra="isCloudflareProvider ? 'Use a Cloudflare Workers AI API token with Workers AI Read permission. Leave blank while editing to keep the saved token.' : editingId ? 'Leave blank to keep the saved token.' : undefined"><a-input-password v-model:value="connectionForm.apiKey" autocomplete="new-password" :placeholder="editingId ? 'Leave blank to keep the saved token' : 'Provider API token or key'" /></a-form-item>
-            <template v-if="!editingId">
-              <a-form-item label="Usage type" required><a-select v-model:value="connectionForm.usageType" :options="usageOptions" placeholder="Choose what the model is used for" /></a-form-item>
+            <template v-if="!editingId && isCloudflareProvider">
+              <a-form-item label="Usage type" required><a-select v-model:value="connectionForm.usageType" :options="cloudflareUsageOptions" placeholder="Choose what the model is used for" /></a-form-item>
               <a-form-item label="Model ID" required extra="Enter the exact provider model ID. Manual IDs are unverified."><a-input v-model:value="connectionForm.modelId" :maxlength="200" :placeholder="isCloudflareProvider ? '@cf/meta/llama-3.1-8b-instruct-fast' : 'Provider model ID'" /></a-form-item>
             </template>
             <a-form-item v-if="editingId" label="Enabled"><a-switch v-model:checked="connectionForm.enabled" /></a-form-item>
           </div>
-          <a-alert v-if="!editingId && cloudflareExistingAssignment?.connectionId" type="info" show-icon class="page-alert" :message="`Current ${usageName(connectionForm.usageType!)} model: ${cloudflareExistingAssignment.modelId}`" description="Saving will replace the current model selection for this usage type." />
+          <a-alert v-if="!editingId && isCloudflareProvider && cloudflareExistingAssignment?.connectionId" type="info" show-icon class="page-alert" :message="`Current ${usageName(connectionForm.usageType!)} model: ${cloudflareExistingAssignment.modelId}`" description="Saving will replace the current model selection for this usage type." />
           <a-alert v-if="isCloudflareApiUrl && !isCloudflareProvider" type="warning" show-icon class="page-alert" message="Choose Cloudflare Workers AI as the provider" description="A Cloudflare URL does not change another provider's API protocol. Select the Cloudflare preset if it is available from the server." />
-          <a-space><a-button type="primary" html-type="submit" :loading="savingConnection">{{ editingId ? 'Save connection changes' : 'Save model' }}</a-button><a-button v-if="editingId" html-type="button" @click="openCreate">Cancel editing</a-button></a-space>
+          <a-space><a-button type="primary" html-type="submit" :loading="savingConnection">{{ editingId ? 'Save connection changes' : isCloudflareProvider ? 'Save model' : 'Save connection and choose model' }}</a-button><a-button v-if="editingId" html-type="button" @click="openCreate">Cancel editing</a-button></a-space>
         </a-form>
         <a-form v-else layout="vertical" class="model-assignment-form" @submit.prevent="saveAssignment">
           <a-form-item label="Usage type" required><a-select v-model:value="selection.usageType" :options="usageOptions" placeholder="Choose what the model is used for" @change="onUsageChange" /></a-form-item>
           <a-alert v-if="currentAssignment?.connectionId" type="info" show-icon class="model-form-note" :message="`Current model: ${currentAssignment.modelId}`" description="Saving will replace this usage type's current model." />
           <a-form-item label="Saved provider" required><a-select v-model:value="selection.connectionId" :options="connectionOptions" placeholder="Choose an enabled connection" @change="onConnectionChange" /></a-form-item>
-          <a-form-item label="Model ID" required extra="Enter the exact provider model ID. Manual IDs are unverified."><a-input v-model:value="selection.modelId" :maxlength="200" placeholder="Provider model ID" /></a-form-item>
+          <template v-if="selection.connectionId">
+            <a-space class="model-catalog-actions" wrap><a-button size="small" :loading="modelLoading[selection.connectionId]" @click="refreshModels(selection.connectionId)">Refresh models</a-button><a-button size="small" type="link" @click="toggleManual">{{ selection.manual ? 'Choose from catalog' : 'Enter model ID manually' }}</a-button></a-space>
+            <a-alert v-if="modelErrors[selection.connectionId]" type="warning" show-icon :message="modelErrors[selection.connectionId]" class="model-form-note" />
+            <a-form-item v-if="!selection.manual" label="Model ID" required extra="Choose a model from the live provider catalog. Catalog access does not verify inference support."><a-select v-model:value="selection.modelId" :options="modelOptions(selection.connectionId)" :loading="modelLoading[selection.connectionId]" placeholder="Choose a model" show-search option-filter-prop="label" /></a-form-item>
+            <a-form-item v-else label="Model ID" required extra="Manual model IDs are unverified."><a-input v-model:value="selection.modelId" :maxlength="200" placeholder="Exact provider model ID" /></a-form-item>
+          </template>
           <a-alert v-if="assignmentError" type="error" :message="assignmentError" show-icon class="page-alert" />
           <a-alert v-if="assignmentMessage" type="success" :message="assignmentMessage" show-icon class="page-alert" />
           <a-button type="primary" html-type="submit" :loading="savingAssignment">Save model</a-button>
@@ -192,7 +197,7 @@ async function refreshAssignments() { assignments.value = await listModelAssignm
 function onUsageChange() {
   assignmentError.value = ''; assignmentMessage.value = '';
   if (selection.connectionId && !connectionOptions.value.some(item => item.value === selection.connectionId)) { selection.connectionId = undefined; selection.modelId = undefined; selection.manual = false; }
-  else selection.modelId = assignments.value.find(item => item.purpose === selection.usageType && item.connectionId === selection.connectionId)?.modelId || undefined;
+  else if (selection.connectionId) onConnectionChange();
   selectOnlyAvailableConnection();
 }
 function selectOnlyAvailableConnection() {
@@ -204,8 +209,9 @@ function selectOnlyAvailableConnection() {
 function onConnectionChange() {
   selection.modelId = assignments.value.find(item => item.purpose === selection.usageType && item.connectionId === selection.connectionId)?.modelId || undefined;
   selection.manual = !!selection.modelId; assignmentError.value = ''; assignmentMessage.value = '';
+  if (selection.connectionId && !models[selection.connectionId] && !modelLoading[selection.connectionId]) void refreshModels(selection.connectionId, false);
 }
-function toggleManual() { selection.manual = !selection.manual; selection.modelId = undefined; }
+function toggleManual() { selection.manual = !selection.manual; selection.modelId = undefined; if (!selection.manual && selection.connectionId && !models[selection.connectionId]) void refreshModels(selection.connectionId, false); }
 async function selectAssignment(item: ModelAssignment) {
   formMode.value = 'existing'; editingId.value = null;
   selection.usageType = item.purpose;
@@ -213,6 +219,7 @@ async function selectAssignment(item: ModelAssignment) {
   selection.modelId = selection.connectionId ? item.modelId || undefined : undefined;
   selection.manual = !!selection.modelId;
   assignmentError.value = ''; assignmentMessage.value = '';
+  if (selection.connectionId && !models[selection.connectionId]) void refreshModels(selection.connectionId, false);
   scrollToConnectionForm();
 }
 function editConnectionModels(item: ModelConnection) {
@@ -224,6 +231,7 @@ function editConnectionModels(item: ModelConnection) {
   selection.manual = !!selection.modelId;
   assignmentError.value = item.enabled ? '' : 'Enable this connection before editing its model.';
   assignmentMessage.value = '';
+  if (selection.connectionId && !models[selection.connectionId]) void refreshModels(selection.connectionId, false);
   scrollToConnectionForm();
 }
 async function saveAssignment() {
@@ -346,7 +354,7 @@ async function saveConnection() {
   if (urlError) { formError.value = urlError; return; }
   if (!editingId.value && selectedProvider.value?.requiresApiKey && !connectionForm.apiKey.trim()) { formError.value = 'Enter an API key.'; return; }
   const cloudflareModelId = connectionForm.modelId.trim();
-  if (!editingId.value) {
+  if (!editingId.value && isCloudflareProvider.value) {
     if (!connectionForm.enabled) { formError.value = 'Enable the connection to save its model.'; return; }
     if (!connectionForm.usageType) { formError.value = 'Choose a usage type.'; return; }
     if (selectedProvider.value?.supportedPurposes.includes(connectionForm.usageType) === false && knownPurposes.value.has(connectionForm.usageType)) { formError.value = 'This provider does not support that usage type.'; return; }
@@ -362,13 +370,13 @@ async function saveConnection() {
       ...(editedId || accountId ? { accountId } : {}),
       ...(editedId || apiBaseUrl ? { apiBaseUrl } : {}),
       ...(connectionForm.apiKey.trim() ? { apiKey: connectionForm.apiKey.trim() } : {}),
-      ...(!editedId ? { usageType: connectionForm.usageType, modelId: cloudflareModelId } : {}),
+      ...(!editedId && isCloudflareProvider.value ? { usageType: connectionForm.usageType, modelId: cloudflareModelId } : {}),
     }, editedId || undefined);
     connections.value = [...connections.value.filter(item => item.connectionId !== saved.connectionId), saved];
-    connectionActionError.value = false; connectionActionMessage.value = editedId ? 'Connection saved.' : 'Model saved.';
+    connectionActionError.value = false; connectionActionMessage.value = editedId ? 'Connection saved.' : isCloudflareProvider.value ? 'Model saved.' : 'Connection saved. Choose a usage type and model.';
     if (!editedId && saved.enabled) {
       selection.usageType = connectionForm.usageType;
-      selection.connectionId = saved.connectionId; selection.modelId = cloudflareModelId; selection.manual = true;
+      selection.connectionId = saved.connectionId; selection.modelId = isCloudflareProvider.value ? cloudflareModelId : undefined; selection.manual = isCloudflareProvider.value;
     }
     if (editedId && (previous?.apiBaseUrl !== saved.apiBaseUrl || keyChanged)) {
       delete models[saved.connectionId];
@@ -377,11 +385,12 @@ async function saveConnection() {
     }
     if (editedId === selection.connectionId && !saved.enabled) { selection.connectionId = undefined; selection.modelId = undefined; }
     selectOnlyAvailableConnection();
-    if (!editedId) {
+    if (!editedId && isCloudflareProvider.value) {
       try { await refreshAssignments(); }
       catch { connectionActionError.value = true; connectionActionMessage.value = 'Cloudflare model saved, but current selections could not be refreshed. Refresh settings to reload them.'; }
     }
     resetConnectionForm();
+    if (!editedId && saved.provider !== 'CLOUDFLARE') { formMode.value = 'existing'; void refreshModels(saved.connectionId, false); }
     try { connections.value = await listModelConnections(); }
     catch { connectionActionError.value = true; connectionActionMessage.value = 'Connection saved, but the connection list could not be refreshed.'; }
   } catch (error) {
@@ -411,7 +420,12 @@ async function confirmDeleteConnection(item: ModelConnection) {
   let affected: string[];
   try { affected = (await listModelAssignments()).filter(assignment => assignment.connectionId === item.connectionId).map(assignment => usageName(assignment.purpose)); }
   catch (error) { connectionActionError.value = true; connectionActionMessage.value = getApiErrorMessage(error, 'Assignments could not be checked. Retry deletion.'); return; }
-  Modal.confirm({ title: `Delete ${item.name}?`, content: affected.length ? `This deletes the saved connection and API key and clears ${affected.join(', ')}. Remote models are unaffected.` : 'This deletes the saved connection and API key. Remote models are unaffected.', okText: 'Delete connection', okType: 'danger', onOk: () => removeConnection(item.connectionId) });
+  if (affected.length) {
+    connectionActionError.value = true;
+    connectionActionMessage.value = `Unassign or reassign ${affected.join(', ')} before deleting ${item.name}.`;
+    return;
+  }
+  Modal.confirm({ title: `Delete ${item.name}?`, content: 'This deletes the saved connection and API key. Remote models are unaffected.', okText: 'Delete connection', okType: 'danger', onOk: () => removeConnection(item.connectionId) });
 }
 async function removeConnection(id: string) {
   deletingId.value = id; connectionActionMessage.value = '';
@@ -421,10 +435,9 @@ async function removeConnection(id: string) {
     connections.value = connections.value.filter(item => item.connectionId !== id);
     delete models[id]; delete modelErrors[id];
     if (selection.connectionId === id) { selection.connectionId = undefined; selection.modelId = undefined; selection.manual = false; }
-    assignments.value = assignments.value.map(item => item.connectionId === id ? { ...item, connectionId: null, modelId: null } : item);
     const [connectionList, assignmentList] = await Promise.all([listModelConnections(), listModelAssignments()]);
     connections.value = connectionList; assignments.value = assignmentList;
-    connectionActionError.value = false; connectionActionMessage.value = 'Connection deleted. Its model selections were cleared.';
+    connectionActionError.value = false; connectionActionMessage.value = 'Connection deleted.';
   } catch (error) {
     if (deleted) { connectionActionError.value = true; connectionActionMessage.value = 'Connection deleted, but settings could not be refreshed. Refresh the page to reload selections.'; return; }
     if (axios.isAxiosError(error) && error.response?.status === 404) { await loadSettings(); connectionActionMessage.value = 'The connection was already removed. Settings have been refreshed.'; }

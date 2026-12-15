@@ -16,7 +16,12 @@ const router = createRouter({
         { path: 'documents/:documentId', name: 'document-detail', component: () => import('@/views/documents/DocumentDetailView.vue'), meta: { title: 'Document details' } },
         { path: 'search', name: 'search', component: () => import('@/views/SearchView.vue'), meta: { title: 'Search passages' } },
         { path: 'ask', name: 'ask', component: () => import('@/views/AskView.vue'), meta: { title: 'Ask a question' } },
-        { path: 'model-settings', name: 'model-settings', component: () => import('@/views/ModelSettingsView.vue'), meta: { title: 'Model settings' } },
+        { path: 'account/password', name: 'change-password', component: () => import('@/views/ChangePasswordView.vue'), meta: { title: 'Change password' } },
+        { path: 'model-settings', name: 'model-settings', component: () => import('@/views/ModelSettingsView.vue'), meta: { title: 'Model settings', requiresAdmin: true } },
+        { path: 'institutions', name: 'institutions', component: () => import('@/views/AdminResourceView.vue'), props: { section: 'institutions' }, meta: { title: 'Institutions', requiresAdmin: true } },
+        { path: 'users', name: 'users', component: () => import('@/views/AdminResourceView.vue'), props: { section: 'users' }, meta: { title: 'Users', requiresAdmin: true } },
+        { path: 'knowledge-bases', name: 'knowledge-bases', component: () => import('@/views/AdminResourceView.vue'), props: { section: 'bases' }, meta: { title: 'Knowledge bases', requiresAdmin: true } },
+        { path: 'organization', redirect: { name: 'institutions' } },
       ],
     },
     { path: '/:pathMatch(.*)*', redirect: '/' },
@@ -27,6 +32,7 @@ router.beforeEach(async (to) => {
   const auth = useAuthStore();
   if (!auth.initialized) await auth.restoreSession();
   if (!to.meta.public && !auth.isAuthenticated) return { name: 'login', query: { redirect: to.fullPath } };
+  if (to.meta.requiresAdmin && auth.user?.role !== 'ADMIN') return { name: 'home' };
   if (to.name === 'login' && auth.isAuthenticated) return { name: 'home' };
   return true;
 });

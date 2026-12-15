@@ -6,6 +6,7 @@ export interface WebPageImportParams {
   followPagination: boolean;
   maxPages: number;
   documentId: string | null;
+  knowledgeBaseId?: string | null;
   maxCharacters: number;
   overlapCharacters: number;
 }

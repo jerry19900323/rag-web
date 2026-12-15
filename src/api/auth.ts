@@ -5,6 +5,7 @@ export interface UserInfo {
   username: string;
   displayName: string;
   role: string;
+  departmentId: string | null;
 }
 
 export interface CaptchaResult {
@@ -44,4 +45,8 @@ export async function getCurrentUser() {
 
 export async function logout() {
   await http.post('/api/auth/logout');
+}
+
+export async function changePassword(currentPassword: string, newPassword: string) {
+  await http.post('/api/auth/password/change', { currentPassword, newPassword });
 }

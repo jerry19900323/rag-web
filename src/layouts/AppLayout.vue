@@ -10,6 +10,9 @@
         <a-menu-item key="document-upload"><template #icon><CloudUploadOutlined /></template>Upload</a-menu-item>
         <a-menu-item key="web-page-import"><template #icon><GlobalOutlined /></template>Import web pages</a-menu-item>
         <a-menu-item v-if="auth.user?.role === 'ADMIN'" key="model-settings"><template #icon><SettingOutlined /></template>Model settings</a-menu-item>
+        <a-menu-item v-if="auth.user?.role === 'ADMIN'" key="institutions"><template #icon><TeamOutlined /></template>Institutions</a-menu-item>
+        <a-menu-item v-if="auth.user?.role === 'ADMIN'" key="users"><template #icon><TeamOutlined /></template>Users</a-menu-item>
+        <a-menu-item v-if="auth.user?.role === 'ADMIN'" key="knowledge-bases"><template #icon><FileTextOutlined /></template>Knowledge bases</a-menu-item>
       </a-menu>
     </a-layout-sider>
     <a-layout>
@@ -21,7 +24,7 @@
           <button class="user-menu" type="button">
             <a-avatar size="small">{{ avatarText }}</a-avatar><span>{{ auth.user?.displayName || auth.user?.username }}</span><DownOutlined />
           </button>
-          <template #overlay><a-menu><a-menu-item key="logout" @click="handleLogout"><LogoutOutlined /> Sign out</a-menu-item></a-menu></template>
+          <template #overlay><a-menu><a-menu-item key="change-password" @click="router.push({ name: 'change-password' })"><LockOutlined /> Change password</a-menu-item><a-menu-item key="logout" @click="handleLogout"><LogoutOutlined /> Sign out</a-menu-item></a-menu></template>
         </a-dropdown>
       </a-layout-header>
       <a-layout-content class="content">
@@ -41,7 +44,7 @@
 import { computed, ref, watch } from 'vue';
 import { useRoute, useRouter } from 'vue-router';
 import type { MenuProps } from 'ant-design-vue';
-import { CloudUploadOutlined, CommentOutlined, DashboardOutlined, DownOutlined, FileTextOutlined, GlobalOutlined, LogoutOutlined, MenuFoldOutlined, MenuUnfoldOutlined, SearchOutlined, SettingOutlined } from '@ant-design/icons-vue';
+import { CloudUploadOutlined, CommentOutlined, DashboardOutlined, DownOutlined, FileTextOutlined, GlobalOutlined, LockOutlined, LogoutOutlined, MenuFoldOutlined, MenuUnfoldOutlined, SearchOutlined, SettingOutlined, TeamOutlined } from '@ant-design/icons-vue';
 import { useAppStore } from '@/stores/app';
 import { useAuthStore } from '@/stores/auth';
 

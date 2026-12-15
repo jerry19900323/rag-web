@@ -8,10 +8,11 @@
     </a-form>
     <a-space v-if="documentId" wrap><a-tag color="blue">Document: {{ documentId }}</a-tag><a-button size="small" @click="clearDocumentFilter">Search all documents</a-button></a-space>
   </a-card>
-  <a-alert v-if="errorMessage" type="error" :message="errorMessage" show-icon class="page-alert" />
+  <a-alert v-if="errorMessage" type="error" :message="errorMessage" show-icon class="page-alert"><template #description><a-button size="small" @click="retrySearch">Retry search</a-button></template></a-alert>
   <a-card :bordered="false" :loading="loading">
     <template #title>{{ searched ? `${results.totalElements} matching passages` : 'Results' }}</template>
     <a-empty v-if="!searched" description="Enter a keyword or phrase to search indexed passages." />
+    <a-empty v-else-if="errorMessage && !results.items.length" description="Search failed. Retry with the same query." />
     <a-empty v-else-if="!results.items.length && !errorMessage" description="No matching passages found." />
     <template v-else>
       <div v-for="hit in results.items" :key="`${hit.ingestionId}:${hit.chunkIndex}`" class="search-hit">
@@ -53,6 +54,8 @@ const errorMessage = ref('');
 const validationError = ref('');
 const results = reactive<PageResult<SearchHit>>({ items: [], page: 0, size: 20, totalElements: 0, totalPages: 0 });
 let requestId = 0;
+let failedPage = 0;
+let displayedQuery = '';
 
 function hasLocation(source: SourceReference) {
   return source.pageNumber != null || source.slideNumber != null || !!source.sheetName || !!source.sectionTitle || source.webPageNumber != null || !!source.sourceUrl || !!source.sourceTitle;
@@ -66,23 +69,27 @@ async function runSearch(page = 0) {
   const query = queryText.value.trim();
   validationError.value = !query ? 'Enter a search term.' : query.length > 500 ? 'Use at most 500 characters.' : '';
   if (validationError.value) return;
+  if (query !== displayedQuery) { Object.assign(results, { items: [], page: 0, totalElements: 0, totalPages: 0 }); searched.value = false; }
   const currentRequest = ++requestId;
+  failedPage = page;
   loading.value = true;
   errorMessage.value = '';
   try {
     const data = await searchPassages(query, page, results.size, documentId.value);
-    if (currentRequest === requestId) { Object.assign(results, data); searched.value = true; }
+    if (currentRequest === requestId) { Object.assign(results, data); displayedQuery = query; searched.value = true; }
   } catch (error) {
-    if (currentRequest === requestId) { errorMessage.value = getApiErrorMessage(error, 'Search could not be completed.'); searched.value = true; Object.assign(results, { items: [], page: 0, totalElements: 0, totalPages: 0 }); }
+    if (currentRequest === requestId) { errorMessage.value = getApiErrorMessage(error, 'Search could not be completed.'); searched.value = true; }
   } finally { if (currentRequest === requestId) loading.value = false; }
 }
 function submitSearch() { void runSearch(0); }
+function retrySearch() { void runSearch(failedPage); }
 function changePage(page: number) { if (page * results.size <= 10000) void runSearch(page - 1); }
 function clearDocumentFilter() { void router.push({ name: 'search', query: queryText.value.trim() ? { query: queryText.value.trim() } : {} }); }
 watch(() => [route.query.query, route.query.documentId], () => {
   queryText.value = typeof route.query.query === 'string' ? route.query.query : '';
   documentId.value = typeof route.query.documentId === 'string' ? route.query.documentId : '';
   results.items = []; searched.value = false; errorMessage.value = ''; validationError.value = '';
+  displayedQuery = '';
   if (queryText.value.trim()) void runSearch(0);
 }, { immediate: true });
 </script>

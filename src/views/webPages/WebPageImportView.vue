@@ -8,6 +8,7 @@
     <a-col :xs="24" :xl="8">
       <a-card title="Import settings" :bordered="false">
         <a-form layout="vertical" :model="form">
+          <a-form-item label="Knowledge base" required><a-select v-model:value="form.knowledgeBaseId" placeholder="Choose a base you can maintain"><a-select-option v-for="base in maintainableBases" :key="base.knowledgeBaseId" :value="base.knowledgeBaseId">{{ base.name }}</a-select-option></a-select></a-form-item>
           <a-form-item label="Public URL" required extra="Only public HTTP and HTTPS destinations returning HTML are supported.">
             <a-input v-model:value="form.url" placeholder="https://example.com/articles" />
           </a-form-item>
@@ -27,7 +28,7 @@
           </a-row>
           <div class="form-actions">
             <a-button :loading="previewing" @click="handlePreview"><EyeOutlined /> Preview pages</a-button>
-            <a-button type="primary" :loading="indexing" @click="handleIndex"><DatabaseOutlined /> Index pages</a-button>
+            <a-button type="primary" :loading="indexing" :disabled="!form.knowledgeBaseId" @click="handleIndex"><DatabaseOutlined /> Index pages</a-button>
           </div>
         </a-form>
       </a-card>
@@ -70,7 +71,7 @@
 </template>
 
 <script setup lang="ts">
-import { reactive, ref } from 'vue';
+import { computed, onMounted, reactive, ref } from 'vue';
 import { useRouter } from 'vue-router';
 import { message } from 'ant-design-vue';
 import { DatabaseOutlined, ExportOutlined, EyeOutlined } from '@ant-design/icons-vue';
@@ -78,11 +79,14 @@ import { indexWebPages, previewWebPages } from '@/api/webPages';
 import type { WebPageImportParams, WebPagePreviewResult } from '@/api/webPages';
 import type { SourceReference } from '@/api/documents';
 import { getApiErrorMessage } from '@/utils/http';
+import { listKnowledgeBases } from '@/api/organization';
+import type { KnowledgeBase } from '@/api/organization';
 
 const router = useRouter();
 const documentId = ref('');
 const form = reactive<Omit<WebPageImportParams, 'documentId'>>({
   url: '',
+  knowledgeBaseId: null,
   followPagination: false,
   maxPages: 10,
   maxCharacters: 800,
@@ -92,6 +96,9 @@ const preview = ref<WebPagePreviewResult | null>(null);
 const previewing = ref(false);
 const indexing = ref(false);
 const errorMessage = ref('');
+const bases = ref<KnowledgeBase[]>([]);
+const maintainableBases = computed(() => bases.value.filter(base => base.canMaintain));
+onMounted(async () => { try { bases.value = await listKnowledgeBases(); if (maintainableBases.value.length === 1) form.knowledgeBaseId = maintainableBases.value[0]!.knowledgeBaseId; } catch (error) { errorMessage.value = getApiErrorMessage(error); } });
 
 function requestParams(): WebPageImportParams {
   return { ...form, url: form.url.trim(), documentId: documentId.value.trim() || null };
