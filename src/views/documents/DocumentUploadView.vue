@@ -64,6 +64,7 @@ import type { DocumentItem, DocumentPreview, PageResult, SourceReference } from 
 import { getApiErrorMessage } from '@/utils/http';
 import { listKnowledgeBases } from '@/api/organization';
 import type { KnowledgeBase } from '@/api/organization';
+import { useTabDirty } from '@/navigation/useTabDirty';
 
 const router = useRouter();
 const selectedFile = ref<File | null>(null);
@@ -83,6 +84,7 @@ const errorMessage = ref('');
 const bases = ref<KnowledgeBase[]>([]);
 const maintainableBases = computed(() => bases.value.filter(base => base.canMaintain));
 const knowledgeBaseId = ref<string>();
+useTabDirty(computed(()=>!!selectedFile.value||indexing.value));
 onMounted(async () => { try { bases.value = await listKnowledgeBases(); if (maintainableBases.value.length === 1) knowledgeBaseId.value = maintainableBases.value[0]!.knowledgeBaseId; } catch (error) { errorMessage.value = getApiErrorMessage(error); } });
 const baseName = (id: string) => bases.value.find(base => base.knowledgeBaseId === id)?.name || id;
 const formatDate = (value: string) => new Intl.DateTimeFormat('en', { dateStyle: 'medium', timeStyle: 'short' }).format(new Date(value));

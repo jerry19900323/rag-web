@@ -1,0 +1,15 @@
+import { http } from '@/utils/http';
+import type { PageResult } from '@/api/documents';
+const root='/api/evaluation-analytics';
+const comparison=(id:string)=>`${root}/comparisons/${encodeURIComponent(id)}`;
+export const advancedTaskReport=async(id:string)=> (await http.get<Record<string,unknown>>(`${root}/tasks/${encodeURIComponent(id)}/report`)).data;
+export const taskAnalytics=async(id:string,section:'dimensions'|'groups'|'performance'|'tokens'|'retrieval'|'behavior'|'failures')=>(await http.get<Record<string,unknown>>(`${root}/tasks/${encodeURIComponent(id)}/${section}`)).data;
+export const compareTasks=async(baselineTaskId:string,controlTaskIds:string[],mode:string)=>(await http.get<Record<string,unknown>>(`${root}/comparability`,{params:{baselineTaskId,controlTaskIds,mode}})).data;
+export const listComparisons=async(page=0,size=20)=>(await http.get<PageResult<Record<string,unknown>>>(`${root}/comparisons`,{params:{page,size}})).data;
+export const createComparison=async(body:Record<string,unknown>)=>(await http.post<Record<string,unknown>>(`${root}/comparisons`,body)).data;
+export const getComparison=async(id:string)=>(await http.get<Record<string,unknown>>(comparison(id))).data;
+export const comparisonDifferences=async(id:string,params:{caseCode?:string;status?:string;page:number;size:number})=>(await http.get<PageResult<Record<string,unknown>>>(`${comparison(id)}/differences`,{params})).data;
+export const comparisonConfiguration=async(id:string)=>(await http.get<Record<string,unknown>>(`${comparison(id)}/configuration`)).data;
+export const deleteComparison=async(id:string)=>{await http.delete(comparison(id));};
+export const exportAnalytics=async(path:string,format:'json'|'xlsx')=>http.get(`${path}?format=${format}`,{responseType:'blob'});
+export const downloadAnalytics=async(path:string,format:'json'|'xlsx')=>http.get(`${path}?format=${format}`,{responseType:'blob'});

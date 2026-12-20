@@ -23,6 +23,8 @@ const retrievalSteps = new Set([
   'retrieval_expansion', 'global_retrieval_started', 'scoped_retrieval',
   'searching', 'global_keyword', 'global_vector', 'query_embedding',
   'scoped_keyword', 'scoped_vector', 'retrieval_fusion', 'retrieval_summary',
+  'vector_fallback', 'review_supplemental', 'retrieved', 'evidence_candidate_input',
+  'evidence_model_selected', 'evidence_assessment_call', 'evidence_validation',
   'evidence_candidate_snapshot', 'answer_context_sources', 'answer_citation_mapping',
 ]);
 
@@ -69,7 +71,11 @@ export function formatRetrievalDetails(turn: DiagnosticTurn): string {
   const decisions = selectedDocuments?.decisions;
   const fusion = payloads.find(item => item.step === 'retrieval_fusion');
   const diagnostics = fusion?.diagnostics && typeof fusion.diagnostics === 'object' ? fusion.diagnostics as Record<string, unknown> : undefined;
-  const candidates = Array.isArray(diagnostics?.candidateDetails) ? diagnostics.candidateDetails : [];
+  const candidates = [
+    ...(Array.isArray(diagnostics?.candidateDetails) ? diagnostics.candidateDetails : []),
+    ...payloads.filter(item => item.step === 'vector_fallback' || item.step === 'review_supplemental')
+      .flatMap(item => Array.isArray(item.candidates) ? item.candidates : []),
+  ];
   const citationEvent = [...payloads].reverse().find(item => item.step === 'answer_citation_mapping');
   const cited = Array.isArray(citationEvent?.citedSources) ? citationEvent.citedSources : [];
   const stableKey = (item: unknown) => {

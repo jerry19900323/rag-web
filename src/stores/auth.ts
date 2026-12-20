@@ -2,6 +2,7 @@ import { computed, ref } from 'vue';
 import { defineStore } from 'pinia';
 import * as authApi from '@/api/auth';
 import type { LoginParams, UserInfo } from '@/api/auth';
+import { clearNavigationTabStorage } from '@/stores/tabs';
 
 const TOKEN_KEY = 'rag_access_token';
 const EXPIRES_AT_KEY = 'rag_access_expires_at';
@@ -55,6 +56,7 @@ export const useAuthStore = defineStore('auth', () => {
     initialized.value = true;
     localStorage.removeItem(TOKEN_KEY);
     localStorage.removeItem(EXPIRES_AT_KEY);
+    clearNavigationTabStorage();
   }
 
   return { token, user, initialized, isAuthenticated, signIn, restoreSession, signOut, clearSession };

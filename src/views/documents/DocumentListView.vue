@@ -3,7 +3,7 @@
     <div><h1>Documents</h1><p>Manage indexed source documents and inspect their current status.</p></div>
     <a-space><a-button :loading="loading" @click="refreshList"><ReloadOutlined /> Refresh</a-button><a-button v-if="bases.some(base => base.canMaintain)" type="primary" @click="$router.push({ name: 'document-upload' })"><PlusOutlined /> Upload document</a-button></a-space>
   </div>
-  <a-alert v-if="acceptedUploadId" type="info" show-icon class="page-alert" :message="`文档 ${acceptedUploadId} 已接受，处理中。请手动刷新文档列表查看状态。`" />
+  <a-alert v-if="acceptedUploadId" type="info" show-icon class="page-alert" :message="`Document ${acceptedUploadId} has been accepted and is being processed. Refresh the document list manually to check its status.`" />
   <a-alert v-if="errorMessage" :message="errorMessage" type="error" show-icon closable class="page-alert" @close="errorMessage = ''" />
   <a-card :bordered="false" class="query-card">
     <a-form layout="inline" @submit.prevent="handleSearch">

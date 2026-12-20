@@ -23,7 +23,12 @@
             <a-form-item label="API base URL (connection address)" :extra="isCloudflareProvider ? 'Optional. The server uses the Cloudflare account endpoint for the model catalog. A custom URL is stored for future model calls.' : 'Optional for preset providers. For OpenAI-compatible APIs, end at /v1 rather than /models.'"><a-input v-model:value="connectionForm.apiBaseUrl" :maxlength="500" :placeholder="isCloudflareProvider ? 'https://api.cloudflare.com/client/v4/accounts/YOUR_ACCOUNT_ID/ai/v1' : 'https://api.example.com/v1'" /></a-form-item>
             <a-form-item v-if="selectedProvider?.requiresApiKey" :label="editingId ? 'Replace API token / key' : 'API token / key'" :required="!editingId" :extra="isCloudflareProvider ? 'Use a Cloudflare Workers AI API token with Workers AI Read permission. Leave blank while editing to keep the saved token.' : editingId ? 'Leave blank to keep the saved token.' : undefined"><a-input-password v-model:value="connectionForm.apiKey" autocomplete="new-password" :placeholder="editingId ? 'Leave blank to keep the saved token' : 'Provider API token or key'" /></a-form-item>
             <template v-if="!editingId && isCloudflareProvider">
-              <a-form-item label="Usage type" required><a-select v-model:value="connectionForm.usageType" :options="cloudflareUsageOptions" placeholder="Choose what the model is used for" /></a-form-item>
+              <a-form-item label="Usage type" required>
+                <a-select v-model:value="connectionForm.usageType" placeholder="Choose what the model is used for">
+                  <a-select-option v-for="option in cloudflareUsageOptions" :key="option.value" :value="option.value">{{ option.label }}</a-select-option>
+                </a-select>
+              </a-form-item>
+              <a-alert v-if="connectionForm.usageType === 'EVIDENCE_REVIEW'" type="info" show-icon message="Independent evidence reviewer" description="Used for structured factual support assessment in REVIEWED mode. If unavailable, the backend records a fallback to its existing reviewer. A catalog test does not test review inference." class="model-form-note" />
               <a-form-item label="Model ID" required extra="Enter the exact provider model ID. Manual IDs are unverified."><a-input v-model:value="connectionForm.modelId" :maxlength="200" :placeholder="isCloudflareProvider ? '@cf/meta/llama-3.1-8b-instruct-fast' : 'Provider model ID'" /></a-form-item>
             </template>
             <a-form-item v-if="editingId" label="Enabled"><a-switch v-model:checked="connectionForm.enabled" /></a-form-item>
@@ -34,6 +39,7 @@
         </a-form>
         <a-form v-else layout="vertical" class="model-assignment-form" @submit.prevent="saveAssignment">
           <a-form-item label="Usage type" required><a-select v-model:value="selection.usageType" :options="usageOptions" placeholder="Choose what the model is used for" @change="onUsageChange" /></a-form-item>
+          <a-alert v-if="selection.usageType === 'EVIDENCE_REVIEW'" type="info" show-icon message="Independent evidence reviewer" description="Used for structured factual support assessment in REVIEWED mode. If unavailable, the backend records a fallback to its existing reviewer. A catalog test does not test review inference." class="model-form-note" />
           <a-alert v-if="currentAssignment?.connectionId" type="info" show-icon class="model-form-note" :message="`Current model: ${currentAssignment.modelId}`" description="Saving will replace this usage type's current model." />
           <a-form-item label="Saved provider" required><a-select v-model:value="selection.connectionId" :options="connectionOptions" placeholder="Choose an enabled connection" @change="onConnectionChange" /></a-form-item>
           <template v-if="selection.connectionId">
@@ -106,9 +112,11 @@ import axios from 'axios';
 import { computed, onMounted, reactive, ref } from 'vue';
 import { Modal } from 'ant-design-vue';
 import { useAuthStore } from '@/stores/auth';
+import { useTabDirty } from '@/navigation/useTabDirty';
 import { getApiErrorMessage } from '@/utils/http';
 import { deleteModelConnection, listModelProviders, listModelUsageTypes, listModelConnections, listModelAssignments, listProviderModels, saveModelConnection, testModelConnection, saveModelAssignment } from '@/api/modelSettings';
 import type { ModelProvider, ModelUsageType, ModelConnection, ModelAssignment, ProviderModel } from '@/api/modelSettings';
+import { providerSupportsPurpose, usageOptionsFromServer } from '@/utils/modelPurpose';
 
 const auth = useAuthStore();
 const isAdmin = computed(() => auth.user?.role === 'ADMIN');
@@ -146,10 +154,13 @@ const editModelError = ref('');
 const editModelMessage = ref('');
 const savingEditModelUsage = ref('');
 const connectionForm = reactive({ name: '', provider: undefined as string | undefined, accountId: '', apiBaseUrl: '', apiKey: '', usageType: undefined as string | undefined, modelId: '', enabled: true });
+const modelReady=ref(false),connectionBaseline=ref(''),editBaseline=ref(''),selectionBaseline=ref('');
+const modelInputDirty=computed(()=>!modelReady.value?false:editModalOpen.value?JSON.stringify(editForm)!==editBaseline.value:formMode.value==='new'?JSON.stringify(connectionForm)!==connectionBaseline.value:JSON.stringify(selection)!==selectionBaseline.value);
+useTabDirty(modelInputDirty);
 const selectedProvider = computed(() => providers.value.find(item => item.provider === connectionForm.provider));
 const isCloudflareProvider = computed(() => connectionForm.provider === 'CLOUDFLARE');
 const isSelectedCloudflare = computed(() => !!selection.connectionId && connectionById(selection.connectionId)?.provider === 'CLOUDFLARE');
-const cloudflareUsageOptions = computed(() => usageOptions.value.filter(option => selectedProvider.value?.supportedPurposes.includes(option.value)));
+const cloudflareUsageOptions = computed(() => usageOptions.value.filter(option => providerSupportsPurpose(selectedProvider.value, option.value)));
 const cloudflareExistingAssignment = computed(() => assignments.value.find(item => item.purpose === connectionForm.usageType));
 const cloudflareCreateIncomplete = computed(() => isCloudflareProvider.value && !editingId.value && (!connectionForm.name.trim() || !connectionForm.accountId.trim() || !connectionForm.apiKey.trim() || !connectionForm.usageType || !connectionForm.modelId.trim() || !connectionForm.enabled));
 const isCloudflareApiUrl = computed(() => {
@@ -157,12 +168,10 @@ const isCloudflareApiUrl = computed(() => {
   catch { return false; }
 });
 const providerOptions = computed(() => providers.value.map(item => ({ value: item.provider, label: item.displayName })));
-const usageOptions = computed(() => usageTypes.value.map(item => ({ value: item.usageType, label: item.displayName })));
+const usageOptions = computed(() => usageOptionsFromServer(usageTypes.value));
 const currentAssignment = computed(() => assignments.value.find(item => item.purpose === selection.usageType));
 const editingAssignments = computed(() => assignments.value.filter(item => item.connectionId === editingId.value));
-const knownPurposes = computed(() => new Set(providers.value.flatMap(item => item.supportedPurposes)));
-const usageSupportUnverified = computed(() => !!selection.usageType && !knownPurposes.value.has(selection.usageType));
-const connectionOptions = computed(() => connections.value.filter(item => item.enabled && (!selection.usageType || usageSupportUnverified.value || providers.value.find(provider => provider.provider === item.provider)?.supportedPurposes.includes(selection.usageType))).map(item => ({ value: item.connectionId, label: `${item.name} · ${providerName(item.provider)}` })));
+const connectionOptions = computed(() => connections.value.filter(item => item.enabled && providerSupportsPurpose(providers.value.find(provider => provider.provider === item.provider), selection.usageType)).map(item => ({ value: item.connectionId, label: `${item.name} · ${providerName(item.provider)}` })));
 const assignmentRows = computed(() => usageTypes.value.map(item => assignments.value.find(assignment => assignment.purpose === item.usageType) || { purpose: item.usageType, connectionId: null, modelId: null, updatedAt: null }));
 const connectionColumns = [
   { title: 'Connection', key: 'name', width: 320 }, { title: 'Status', key: 'enabled', width: 110 },
@@ -191,7 +200,7 @@ async function loadSettings() {
   } catch (error) {
     if (axios.isAxiosError(error) && error.response?.status === 403) accessDenied.value = true;
     else pageError.value = getApiErrorMessage(error, 'Model settings could not be loaded.');
-  } finally { loading.value = false; }
+  } finally { loading.value = false; modelReady.value=true;connectionBaseline.value=JSON.stringify(connectionForm);editBaseline.value=JSON.stringify(editForm);selectionBaseline.value=JSON.stringify(selection); }
 }
 async function refreshAssignments() { assignments.value = await listModelAssignments(); }
 function onUsageChange() {
@@ -252,6 +261,7 @@ async function saveAssignment() {
     const saved = await saveModelAssignment(selection.usageType, selection.connectionId, modelId);
     assignments.value = [...assignments.value.filter(item => item.purpose !== saved.purpose), saved];
     selection.modelId = saved.modelId || undefined;
+    selectionBaseline.value=JSON.stringify(selection);
     try { await refreshAssignments(); assignmentMessage.value = `${usageName(saved.purpose)} saved.`; }
     catch { assignmentMessage.value = 'Model saved. Refresh settings to reload the current selections.'; }
   } catch (error) {
@@ -275,12 +285,12 @@ async function removeAssignment(usage: string) {
 }
 function scrollToConnectionForm() { document.querySelector('.model-connection-form')?.scrollIntoView({ behavior: 'smooth', block: 'start' }); }
 function resetConnectionForm() { editingId.value = null; Object.assign(connectionForm, { name: '', provider: undefined, accountId: '', apiBaseUrl: '', apiKey: '', usageType: undefined, modelId: '', enabled: true }); formError.value = ''; editModelError.value = ''; editModelMessage.value = ''; }
-function openCreate() { resetConnectionForm(); formMode.value = 'new'; scrollToConnectionForm(); }
+function openCreate() { resetConnectionForm(); formMode.value = 'new';connectionBaseline.value=JSON.stringify(connectionForm); scrollToConnectionForm(); }
 function openEdit(item: ModelConnection, usage?: string) {
   const selected = usage ? assignments.value.find(row => row.connectionId === item.connectionId && row.purpose === usage) : undefined;
   originalEditApiKey.value = item.apiKey || '';
   Object.assign(editForm, { connectionId: item.connectionId, name: item.name, provider: item.provider, accountId: item.accountId || '', apiBaseUrl: item.apiBaseUrl || '', apiKey: item.apiKey || '', hasApiKey: item.hasApiKey, enabled: item.enabled, usageType: selected?.purpose, modelId: selected?.modelId || '' });
-  editModalError.value = ''; editModalOpen.value = true;
+  editModalError.value = ''; editModalOpen.value = true;editBaseline.value=JSON.stringify(editForm);
 }
 function openAssignmentEdit(item: ModelAssignment) {
   const connection = item.connectionId ? connectionById(item.connectionId) : undefined;
@@ -357,7 +367,7 @@ async function saveConnection() {
   if (!editingId.value && isCloudflareProvider.value) {
     if (!connectionForm.enabled) { formError.value = 'Enable the connection to save its model.'; return; }
     if (!connectionForm.usageType) { formError.value = 'Choose a usage type.'; return; }
-    if (selectedProvider.value?.supportedPurposes.includes(connectionForm.usageType) === false && knownPurposes.value.has(connectionForm.usageType)) { formError.value = 'This provider does not support that usage type.'; return; }
+    if (!providerSupportsPurpose(selectedProvider.value, connectionForm.usageType)) { formError.value = 'This provider does not support that usage type.'; return; }
     if (!cloudflareModelId || cloudflareModelId.length > 200) { formError.value = 'Enter a model ID with 1–200 characters.'; return; }
   }
   savingConnection.value = true; formError.value = '';

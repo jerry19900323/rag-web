@@ -81,6 +81,7 @@ import type { SourceReference } from '@/api/documents';
 import { getApiErrorMessage } from '@/utils/http';
 import { listKnowledgeBases } from '@/api/organization';
 import type { KnowledgeBase } from '@/api/organization';
+import { useTabDirty } from '@/navigation/useTabDirty';
 
 const router = useRouter();
 const documentId = ref('');
@@ -98,7 +99,10 @@ const indexing = ref(false);
 const errorMessage = ref('');
 const bases = ref<KnowledgeBase[]>([]);
 const maintainableBases = computed(() => bases.value.filter(base => base.canMaintain));
-onMounted(async () => { try { bases.value = await listKnowledgeBases(); if (maintainableBases.value.length === 1) form.knowledgeBaseId = maintainableBases.value[0]!.knowledgeBaseId; } catch (error) { errorMessage.value = getApiErrorMessage(error); } });
+const importReady=ref(false),importBaseline=ref('');
+const importSnapshot=computed(()=>JSON.stringify({form,documentId:documentId.value}));
+useTabDirty(computed(()=>importReady.value&&importSnapshot.value!==importBaseline.value));
+onMounted(async () => { try { bases.value = await listKnowledgeBases(); if (maintainableBases.value.length === 1) form.knowledgeBaseId = maintainableBases.value[0]!.knowledgeBaseId; } catch (error) { errorMessage.value = getApiErrorMessage(error); } finally { importBaseline.value=importSnapshot.value;importReady.value=true; } });
 
 function requestParams(): WebPageImportParams {
   return { ...form, url: form.url.trim(), documentId: documentId.value.trim() || null };

@@ -1,4 +1,6 @@
 import { http } from '@/utils/http';
+import { ChatSseParser } from '@/utils/chatSse';
+import { chatTimeoutMs } from '@/utils/chatTimeout';
 import type { SearchHit } from '@/api/search';
 import type { PageResult } from '@/api/documents';
 
@@ -39,8 +41,9 @@ export type ChatStreamEvent =
 
 export async function streamQuestion(input: ChatQuestionRequest, signal: AbortSignal, onEvent: (event: ChatStreamEvent) => void) {
   const base = import.meta.env.VITE_API_BASE_URL || window.location.origin;
+  const timeoutMs = chatTimeoutMs(import.meta.env.VITE_CHAT_TIMEOUT_MS);
   const timeoutController = new AbortController();
-  const timeoutId = window.setTimeout(() => timeoutController.abort(new DOMException('Request timed out after 150 seconds.', 'TimeoutError')), 150_000);
+  const timeoutId = window.setTimeout(() => timeoutController.abort(new DOMException(`Request timed out after ${timeoutMs / 1000} seconds.`, 'TimeoutError')), timeoutMs);
   const abortFromCaller = () => timeoutController.abort(signal.reason);
   if (signal.aborted) abortFromCaller();
   else signal.addEventListener('abort', abortFromCaller, { once: true });
@@ -66,42 +69,27 @@ export async function streamQuestion(input: ChatQuestionRequest, signal: AbortSi
   if (!response.body) { cleanupTimeout(); throw new Error('The server did not provide a response stream.'); }
   const reader = response.body.getReader();
   const decoder = new TextDecoder();
-  let pending = '';
   let finished = false;
-  function dispatch(frame: string) {
-    const lines = frame.split('\n');
-    const name = lines.find(line => line.startsWith('event:'))?.slice(6).trim();
-    const raw = lines.filter(line => line.startsWith('data:')).map(line => line.slice(5).trimStart()).join('\n');
-    if (!name || !raw) return;
-    const data = JSON.parse(raw) as Record<string, unknown>;
+  const parser = new ChatSseParser(({ name, data: payload }) => {
+    const data = payload && typeof payload === 'object' ? payload as Record<string, unknown> : {};
     if (name === 'status') onEvent({ type: 'status', step: String(data.step || ''), message: String(data.message || data.step || ''), sourceCount: typeof data.sourceCount === 'number' ? data.sourceCount : undefined, requestId: typeof data.requestId === 'string' ? data.requestId : undefined, elapsedMs: typeof data.elapsedMs === 'number' ? data.elapsedMs : undefined, eventIntervalMs: typeof data.eventIntervalMs === 'number' ? data.eventIntervalMs : undefined, durationMs: typeof data.durationMs === 'number' ? data.durationMs : undefined, details: data });
     if (name === 'sources') onEvent({ type: 'sources', sources: data as unknown as SearchHit[] });
     if (name === 'token') onEvent({ type: 'token', text: String(data.text || '') });
-    if (name === 'error') throw new Error(String(data.message || 'Question could not be answered.'));
     if (name === 'done') { finished = true; onEvent({ type: 'done' }); }
-  }
+  });
   try {
     while (!finished) {
       const chunk = await reader.read();
-      if (chunk.done) break;
-      pending = (pending + decoder.decode(chunk.value, { stream: true })).replace(/\r\n/g, '\n');
-      let boundary = pending.indexOf('\n\n');
-      while (boundary >= 0) {
-        dispatch(pending.slice(0, boundary));
-        pending = pending.slice(boundary + 2);
-        if (finished) break;
-        boundary = pending.indexOf('\n\n');
-      }
+      if (chunk.done) { parser.end(decoder.decode()); break; }
+      parser.push(decoder.decode(chunk.value, { stream: true }));
     }
-    if (!finished) {
-      pending += decoder.decode().replace(/\r\n/g, '\n');
-      if (pending.trim()) dispatch(pending);
-      if (!finished) throw new Error('The answer stream ended unexpectedly. Please retry.');
-    }
+  } catch (error) {
+    if (!signal.aborted && timeoutController.signal.reason instanceof DOMException && timeoutController.signal.reason.name === 'TimeoutError') throw timeoutController.signal.reason;
+    throw error;
   } finally { await reader.cancel().catch(() => undefined); cleanupTimeout(); }
 }
 
 export async function askQuestion(input: ChatQuestionRequest) {
-  const { data } = await http.post<AskResponse>('/api/chat/ask', { ...input, question: input.question.trim() }, { timeout: 150_000 });
+  const { data } = await http.post<AskResponse>('/api/chat/ask', { ...input, question: input.question.trim() }, { timeout: chatTimeoutMs(import.meta.env.VITE_CHAT_TIMEOUT_MS) });
   return data;
 }

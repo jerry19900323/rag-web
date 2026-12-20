@@ -6,6 +6,9 @@
       <a-tag v-if="card.source || card.context">Answer context</a-tag>
       <a-tag v-if="card.evidenceMode === 'REVIEWED'">Reviewed</a-tag>
       <a-tag v-else-if="card.evidenceMode === 'DIRECT'">Direct · not independently reviewed</a-tag>
+      <a-tag v-if="card.retrievalStatus === 'VECTOR_FALLBACK'" color="orange">Low-score vector recovery</a-tag>
+      <a-tag v-else-if="card.retrievalStatus === 'REVIEW_SUPPLEMENTAL'" color="blue">Supplemental vector candidate</a-tag>
+      <a-tag v-if="card.reviewStatus">Review: {{ card.reviewStatus }}</a-tag>
       <a-button v-if="card.source?.documentId" type="link" class="table-link" @click="$router.push({ name: 'document-detail', params: { documentId: card.source.documentId } })">{{ fileName }}</a-button>
       <strong v-else>{{ fileName }}</strong>
       <span v-if="chunkIndex != null">Chunk {{ chunkIndex + 1 }}</span>
@@ -39,6 +42,17 @@
         <dt>Cited</dt><dd>{{ card.citation != null ? 'Yes' : 'No' }}</dd>
       </dl>
     </details>
+    <details v-if="card.recovery" class="chat-source-retrieval"><summary>Vector candidate details</summary>
+      <dl>
+        <template v-if="card.recovery.rawVectorScore != null"><dt>Raw vector ES score</dt><dd>{{ scoreText(card.recovery.rawVectorScore) }}</dd></template>
+        <template v-if="card.recovery.rawVectorRank != null"><dt>Raw vector rank</dt><dd>{{ card.recovery.rawVectorRank }}</dd></template>
+        <template v-if="card.channels.length"><dt>Returned channels</dt><dd>{{ card.channels.join(' · ') }}</dd></template>
+        <template v-if="card.recovery.meetsFallbackThreshold != null"><dt>Recovery threshold met</dt><dd>{{ card.recovery.meetsFallbackThreshold ? 'Yes' : 'No' }}</dd></template>
+        <template v-if="card.recovery.reason"><dt>Selection reason</dt><dd>{{ card.recovery.reason }}</dd></template>
+      </dl>
+      <p>These candidates have no RRF score unless the normal fusion diagnostics also include this Chunk.</p>
+    </details>
+    <p v-if="card.supportedNeedIds?.length" class="chat-source-meta">Supported needs: {{ card.supportedNeedIds.join(', ') }}</p>
   </article>
   <a-modal v-model:open="manualCopyOpen" title="Copy original text manually" :footer="null"><p>Clipboard access failed. Select the text below and copy it manually.</p><a-textarea :value="card.source?.content || ''" readonly :auto-size="{ minRows: 8, maxRows: 16 }" /></a-modal>
 </template>

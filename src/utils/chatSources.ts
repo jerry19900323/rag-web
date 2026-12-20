@@ -7,10 +7,14 @@ export interface SourceCard {
   source?: SearchHit;
   candidate?: Record<string, unknown>;
   context?: Record<string, unknown>;
+  recovery?: Record<string, unknown>;
   channels: string[];
   effectiveKeyword: boolean | null;
   effectiveVector: boolean | null;
   evidenceMode?: string;
+  retrievalStatus?: string;
+  reviewStatus?: string;
+  supportedNeedIds?: string[];
 }
 
 function record(value: unknown): Record<string, unknown> | undefined {
@@ -42,14 +46,23 @@ export function sourceCards(sources: SearchHit[], steps: DiagnosticEvent[]): { c
   const mapping = traceEvent(steps, 'answer_citation_mapping');
   const context = traceEvent(steps, 'answer_context_sources');
   const fusion = traceEvent(steps, 'retrieval_fusion');
+  const snapshot = traceEvent(steps, 'evidence_candidate_snapshot');
+  const fallback = traceEvent(steps, 'vector_fallback');
+  const supplemental = traceEvent(steps, 'review_supplemental');
   const diagnostics = record(fusion?.diagnostics);
   const candidates = objects(diagnostics?.candidateDetails);
   const citedMap = new Map<string, number>();
+  const citedDetails = new Map<string, Record<string, unknown>>();
   for (const cited of objects(mapping?.citedSources)) {
     const key = stableReference(cited);
-    if (key && Number.isInteger(cited.citation) && Number(cited.citation) > 0) citedMap.set(key, Number(cited.citation));
+    if (key && Number.isInteger(cited.citation) && Number(cited.citation) > 0) {
+      citedMap.set(key, Number(cited.citation));
+      citedDetails.set(key, cited);
+    }
   }
   const contextMap = new Map(objects(context?.sources).map(item => [stableReference(item), item]));
+  const snapshotMap = new Map(objects(snapshot?.candidates).map(item => [stableReference(item), item]));
+  const recoveryMap = new Map([...objects(fallback?.candidates), ...objects(supplemental?.candidates)].map(item => [stableReference(item), item]));
   const candidateMap = new Map(candidates.map(item => [stableReference(item), item]));
   const sourceMap = new Map(sources.map(item => [stableReference(item), item]));
   const keys = new Set<string>();
@@ -59,16 +72,26 @@ export function sourceCards(sources: SearchHit[], steps: DiagnosticEvent[]): { c
   for (const key of citedMap.keys()) keys.add(key);
   const cards = [...keys].map(reference => {
     const candidate = candidateMap.get(reference);
-    const channels = [
+    const recovery = recoveryMap.get(reference);
+    const contextSource = contextMap.get(reference);
+    const status = contextSource?.retrievalStatus ?? citedDetails.get(reference)?.retrievalStatus
+      ?? snapshotMap.get(reference)?.retrievalStatus ?? recovery?.retrievalStatus
+      ?? (recovery?.recovered === true ? 'VECTOR_FALLBACK' : undefined);
+    const channelRanks = record(recovery?.channelRanks);
+    const channels = candidate ? [
       ['globalKeywordRank', 'Global Keyword'], ['globalVectorRank', 'Global Vector'],
       ['scopedKeywordRank', 'Scoped Keyword'], ['scopedVectorRank', 'Scoped Vector'],
-    ].filter(([key]) => candidate?.[key] != null).map(([, label]) => label);
+    ].filter(([key]) => candidate[key] != null).map(([, label]) => label)
+      : channelRanks ? Object.keys(channelRanks).map(key => key === 'global_vector' ? 'Global Vector' : key === 'scoped_vector' ? 'Scoped Vector' : key) : [];
     return {
       reference, citation: citedMap.get(reference), source: sourceMap.get(reference),
-      candidate, context: contextMap.get(reference), channels,
+      candidate, recovery: status === 'VECTOR_FALLBACK' || status === 'REVIEW_SUPPLEMENTAL' ? recovery : undefined, context: contextSource, channels,
       effectiveKeyword: candidate ? candidate.effectiveKeywordRank != null : null,
       effectiveVector: candidate ? candidate.effectiveVectorRank != null : null,
-      evidenceMode: typeof mapping?.mode === 'string' ? mapping.mode : undefined,
+      evidenceMode: typeof mapping?.mode === 'string' ? mapping.mode : typeof context?.mode === 'string' ? context.mode : undefined,
+      retrievalStatus: typeof status === 'string' ? status : undefined,
+      reviewStatus: typeof contextSource?.reviewStatus === 'string' ? contextSource.reviewStatus : undefined,
+      supportedNeedIds: Array.isArray(contextSource?.supportedNeedIds) ? contextSource.supportedNeedIds.filter((item): item is string => typeof item === 'string') : undefined,
     } satisfies SourceCard;
   });
   return {
@@ -78,6 +101,8 @@ export function sourceCards(sources: SearchHit[], steps: DiagnosticEvent[]): { c
 }
 
 export function sourceLabel(card: SourceCard): string {
+  if (card.retrievalStatus === 'VECTOR_FALLBACK') return 'Vector fallback';
+  if (card.retrievalStatus === 'REVIEW_SUPPLEMENTAL') return 'Vector · review supplemental';
   if (card.effectiveKeyword === null || card.effectiveVector === null) return 'Unknown';
   if (card.effectiveKeyword && card.effectiveVector) return 'Keyword + Vector';
   if (card.effectiveKeyword) return 'Keyword';
